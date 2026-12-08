@@ -29,6 +29,11 @@ jobs:
           set -o pipefail
           gradle --no-daemon --stacktrace assembleRelease 2>&1 | tee build.log
 
+      - name: Show errors
+        if: always()
+        run: |
+          grep -nE "^e: |What went wrong|error:" -A4 build.log | head -120 || true
+
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
