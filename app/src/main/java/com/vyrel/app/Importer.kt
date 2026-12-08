@@ -58,9 +58,8 @@ object Importer {
         return name
     }
 
-    suspend fun makeTrack(store: Store, fileName: String, fallbackArtist: String = ""): Track = withContext(Dispatchers.IO) {
-        val f = File(store.libraryDir, fileName)
-        val tags = readTags(f)
+    suspend fun makeTrack(store: Store, fileName: String, fallbackArtist: String = ""): Track {
+        val tags = withContext(Dispatchers.IO) { readTags(File(store.libraryDir, fileName)) }
         val stem = fileName.substringBeforeLast('.')
         var title = if (tags.title.isEmpty()) TextTools.noEmoji(TextTools.tidyName(stem)) else tags.title
         var artist = if (tags.artist.isEmpty()) fallbackArtist else tags.artist
@@ -69,7 +68,7 @@ object Importer {
             artist = a; title = t
         }
         if (title.isEmpty()) title = stem
-        Track(
+        return Track(
             id = 0, title = title, artist = artist, album = tags.album, genre = tags.genre, durationSec = tags.duration,
             fileName = fileName, isVideo = isVideo(fileName), category = GenreTools.fromTags(tags.genre)
         )
@@ -86,7 +85,6 @@ object Importer {
 
     data class ImportResult(val added: Int, val skipped: Int)
 
-    // Call from the main thread: file copying runs on a background thread, store changes on the caller.
     suspend fun importUris(ctx: Context, uris: List<Uri>, store: Store): ImportResult {
         var added = 0
         var skipped = 0
@@ -127,30 +125,39 @@ object Importer {
         return ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, n)
     }
 
+    private class Found(val id: String, val title: String, val artist: String, val album: String, val genre: String, val dur: Int)
+
     data class DeviceImport(val added: Int, val skipped: Int)
 
     // Songs that already live on the phone (Music, Downloads ...). They are played in place, not copied.
     suspend fun importDeviceMusic(ctx: Context, store: Store): DeviceImport {
-        data class Found(val id: String, val title: String, val artist: String, val album: String, val genre: String, val dur: Int)
         val found = withContext(Dispatchers.IO) {
             val out = ArrayList<Found>()
             val hasGenre = Build.VERSION.SDK_INT >= 30
-            val proj = ArrayList(listOf(
-                MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
-                MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.DURATION
-            ))
-            if (hasGenre) proj.add(MediaStore.Audio.Media.GENRE)
+            val proj = ArrayList<String>()
+            proj.add(MediaStore.Audio.Media._ID)
+            proj.add(MediaStore.Audio.Media.TITLE)
+            proj.add(MediaStore.Audio.Media.ARTIST)
+            proj.add(MediaStore.Audio.Media.ALBUM)
+            proj.add(MediaStore.Audio.Media.DURATION)
+            if (hasGenre) proj.add("genre")
             try {
                 ctx.contentResolver.query(
                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, proj.toTypedArray(),
                     "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, null
                 )?.use { c ->
                     while (c.moveToNext()) {
-                        fun clean(s: String?) = if (s == null || s == "<unknown>") "" else s
-                        out.add(Found(
-                            c.getLong(0).toString(), clean(c.getString(1)).ifEmpty { "Untitled" }, clean(c.getString(2)),
-                            clean(c.getString(3)), if (hasGenre) clean(c.getString(5)) else "", (c.getLong(4) / 1000).toInt()
-                        ))
+                        val title = c.getString(1)
+                        val artist = c.getString(2)
+                        val album = c.getString(3)
+                        val genre = if (hasGenre) c.getString(5) else null
+                        out.add(
+                            Found(
+                                c.getLong(0).toString(),
+                                cleanTag(title).ifEmpty { "Untitled" }, cleanTag(artist), cleanTag(album), cleanTag(genre),
+                                (c.getLong(4) / 1000).toInt()
+                            )
+                        )
                     }
                 }
             } catch (_: Exception) {}
@@ -174,4 +181,6 @@ object Importer {
         }
         return DeviceImport(added, skipped)
     }
+
+    private fun cleanTag(s: String?): String = if (s == null || s == "<unknown>") "" else s
 }

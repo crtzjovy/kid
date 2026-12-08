@@ -2,11 +2,10 @@ package com.vyrel.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,20 +42,20 @@ val LocalPalette = staticCompositionLocalOf { DarkPalette }
 
 object Theme {
     val accent = Color(0xFFE5283B)
-    val bg: Color
-        @Composable @ReadOnlyComposable get() = LocalPalette.current.bg
-    val panel: Color
-        @Composable @ReadOnlyComposable get() = LocalPalette.current.panel
-    val raised: Color
-        @Composable @ReadOnlyComposable get() = LocalPalette.current.raised
-    val muted: Color
-        @Composable @ReadOnlyComposable get() = LocalPalette.current.muted
-    val text: Color
-        @Composable @ReadOnlyComposable get() = LocalPalette.current.text
+    val bg: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.bg
+    val panel: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.panel
+    val raised: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.raised
+    val muted: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.muted
+    val text: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.text
 
     fun stableHash(s: String): Int {
         var h = 5381L
-        for (cp in s.codePoints().toArray()) h = (h * 33 + cp) and 0x7FFFFFFFL
+        var i = 0
+        while (i < s.length) {
+            val cp = s.codePointAt(i)
+            h = (h * 33 + cp) and 0x7FFFFFFFL
+            i += Character.charCount(cp)
+        }
         return h.toInt()
     }
 
@@ -95,11 +94,7 @@ fun CoverView(seed: String, size: Dp = 48.dp, radius: Dp = 6.dp, icon: ImageVect
         modifier = Modifier
             .size(size)
             .clip(RoundedCornerShape(radius))
-            .background(
-                Brush.linearGradient(
-                    listOf(Theme.seedColor(seed), Theme.seedColor(seed, 0.7f, 0.42f, 0.08f))
-                )
-            ),
+            .background(Brush.linearGradient(listOf(Theme.seedColor(seed), Theme.seedColor(seed, 0.7f, 0.42f, 0.08f)))),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(size * 0.45f))
@@ -121,10 +116,11 @@ fun PillButton(
             .background(if (filled) Theme.accent else Theme.raised)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 13.dp, horizontal = 22.dp),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val c = (if (filled) Color.White else Theme.accent).let { if (enabled) it else it.copy(alpha = 0.45f) }
+        val base = if (filled) Color.White else Theme.accent
+        val c = if (enabled) base else base.copy(alpha = 0.45f)
         if (icon != null) {
             Icon(icon, null, tint = c, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))

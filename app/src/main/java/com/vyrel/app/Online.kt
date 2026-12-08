@@ -1,5 +1,6 @@
 package com.vyrel.app
 
+import kotlinx.coroutines.CancellationException
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -95,7 +96,7 @@ object OnlineMusic {
         var firstErr: Exception? = null
         try {
             runQuery("(" + parts.joinToString(" AND ") + ") AND mediatype:audio", res, seen)
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { firstErr = e }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { firstErr = e }
 
         if (res.size < 15) {
             val anyTerms = words.filter { it.length >= 2 }.map { if (it.length >= 4) "$it~" else it }
@@ -104,37 +105,38 @@ object OnlineMusic {
                 try {
                     runQuery("(title:($terms) OR creator:($terms)) AND mediatype:audio", res, seen)
                     firstErr = null
-                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     if (res.isEmpty() && firstErr == null) firstErr = e
                     try {
                         val plain = words.filter { it.length >= 2 }.joinToString(" OR ")
                         if (plain.isNotEmpty()) runQuery("(title:($plain) OR creator:($plain)) AND mediatype:audio", res, seen)
                         firstErr = null
-                    } catch (e2: kotlinx.coroutines.CancellationException) { throw e2 } catch (e2: Exception) {
+                    } catch (e2: CancellationException) { throw e2 } catch (e2: Exception) {
                         if (res.isEmpty()) firstErr = e2
                     }
                 }
             }
         }
-        if (res.isEmpty() && firstErr != null) throw firstErr
+        val err = firstErr
+        if (res.isEmpty() && err != null) throw err
 
         val phrase = words.joinToString(" ")
         val scored = ArrayList<Pair<Double, OnlineItem>>()
-        for (it in res) {
-            val tokens = Rx.split((it.title + " " + it.creator).lowercase(), TOKEN_SPLIT, false).filter { t -> t.isNotEmpty() }
+        for (item in res) {
+            val tokens = Rx.split((item.title + " " + item.creator).lowercase(), TOKEN_SPLIT, false).filter { t -> t.isNotEmpty() }
             var sum = 0.0
             for (w in words) sum += wordScore(w, tokens)
             var sc = sum / words.size
             if (tokens.joinToString(" ").contains(phrase)) sc += 0.15
-            scored.add(Pair(sc, it))
+            scored.add(Pair(sc, item))
         }
         val ordered = scored.sortedByDescending { it.first }
         val good = ordered.count { it.first >= 0.5 }
         val out = ArrayList<OnlineItem>()
-        for ((s, it) in ordered) {
+        for ((s, item) in ordered) {
             if (good > 0 && s < 0.5) break
             if (s <= 0) continue
-            out.add(it)
+            out.add(item)
             if (out.size >= 100) break
         }
         return out
@@ -206,7 +208,7 @@ object TrendingData {
     suspend fun chartFor(country: String): Pair<List<TrendSong>, String> {
         var note = ""
         if (country != "world") {
-            val a = try { appleChart(country) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            val a = try { appleChart(country) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             if (a != null && a.isNotEmpty()) return Pair(a, "")
             note = "No chart for that country right now - showing the worldwide chart."
         }
@@ -223,7 +225,7 @@ object TrendingData {
                     val p = Net.str(d, "preview")
                     if (p.isNotEmpty()) return p
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { }
         }
         return ""
     }
@@ -272,7 +274,7 @@ object TrendingData {
                     got++
                     if (got >= limit) break
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { }
             if (got > 0) break
         }
         return res
@@ -347,9 +349,10 @@ object FreeMusicData {
         val g = genres[genreIndex]
         var a: List<FreeEntry> = emptyList()
         var firstErr: Exception? = null
-        try { a = ccMixter(g.cc, g.name, 14) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { firstErr = e }
+        try { a = ccMixter(g.cc, g.name, 14) } catch (e: CancellationException) { throw e } catch (e: Exception) { firstErr = e }
         val b = netlabel(g.ia, g.name)
-        if (a.isEmpty() && b.isEmpty() && firstErr != null) throw firstErr
+        val err = firstErr
+        if (a.isEmpty() && b.isEmpty() && err != null) throw err
         val res = ArrayList<FreeEntry>()
         var i = 0
         while (i < a.size || i < b.size) {

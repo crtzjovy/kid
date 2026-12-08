@@ -4,12 +4,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
+import org.json.JSONObject
 
 data class LyricLine(val id: Int, val time: Double, val text: String)
 
@@ -109,10 +111,12 @@ object LyricsTools {
 }
 
 object LyricsService {
-    private suspend fun results(query: String) =
-        Net.array(Net.json("https://lrclib.net/api/search?$query", 8000).let { if (it is JSONArray) it else JSONArray() })
+    private suspend fun results(query: String): List<JSONObject> {
+        val j = Net.json("https://lrclib.net/api/search?$query", 8000)
+        return Net.array(if (j is JSONArray) j else JSONArray())
+    }
 
-    private fun dur(d: org.json.JSONObject): Double = Net.str(d, "duration").toDoubleOrNull() ?: 0.0
+    private fun dur(d: JSONObject): Double = Net.str(d, "duration").toDoubleOrNull() ?: 0.0
 
     private fun titleMatches(want: String, got: String): Boolean {
         if (want.isEmpty() || got.length < 3) return false
@@ -130,16 +134,16 @@ object LyricsService {
         if (title.isEmpty()) return ""
         val main = TextTools.primaryArtist(artist)
 
-        val all = ArrayList<org.json.JSONObject>()
+        val all = ArrayList<JSONObject>()
         if (artist.isNotEmpty()) {
-            all += results("track_name=${Net.enc(title)}&artist_name=${Net.enc(artist)}")
-            if (main != artist) all += results("track_name=${Net.enc(title)}&artist_name=${Net.enc(main)}")
-            if (all.isEmpty()) all += results("q=${Net.enc("$main $title")}")
+            all.addAll(results("track_name=${Net.enc(title)}&artist_name=${Net.enc(artist)}"))
+            if (main != artist) all.addAll(results("track_name=${Net.enc(title)}&artist_name=${Net.enc(main)}"))
+            if (all.isEmpty()) all.addAll(results("q=${Net.enc("$main $title")}"))
         }
-        if (all.isEmpty()) all += results("q=${Net.enc(title)}")
+        if (all.isEmpty()) all.addAll(results("q=${Net.enc(title)}"))
 
         val want = TextTools.norm(title)
-        var best: org.json.JSONObject? = null
+        var best: JSONObject? = null
         var bestScore = -1
         for (d in all) {
             val hasSync = Net.str(d, "syncedLyrics").isNotEmpty()
@@ -151,9 +155,10 @@ object LyricsService {
             val score = (if (hasSync) 2 else 1) + (if (nearLen) 4 else 0)
             if (score > bestScore) { best = d; bestScore = score }
         }
-        if (best != null) {
-            val s = Net.str(best, "syncedLyrics")
-            return if (s.isEmpty()) Net.str(best, "plainLyrics") else s
+        val b = best
+        if (b != null) {
+            val s = Net.str(b, "syncedLyrics")
+            return if (s.isEmpty()) Net.str(b, "plainLyrics") else s
         }
 
         if (strict && artist.isNotEmpty()) {
@@ -174,7 +179,7 @@ object LyricsService {
     }
 
     suspend fun fetchOnline(artist: String, title: String, durSec: Int, strict: Boolean): String =
-        try { fetchOnlineThrowing(artist, title, durSec, strict) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { "" }
+        try { fetchOnlineThrowing(artist, title, durSec, strict) } catch (e: CancellationException) { throw e } catch (e: Exception) { "" }
 }
 
 class LyricsAuto {
@@ -206,7 +211,7 @@ class LyricsAuto {
                 try {
                     val text = LyricsService.fetchOnlineThrowing(t.artist, t.title, t.durationSec, true)
                     if (text.isEmpty()) store.markLyricsTried(t.id) else { store.saveAutoLyrics(t.id, text); found++ }
-                } catch (e: kotlinx.coroutines.CancellationException) {
+                } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     if (Net.isOfflineError(e)) break

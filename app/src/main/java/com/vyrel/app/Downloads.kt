@@ -24,8 +24,8 @@ class DownloadJob(val title: String, detail: String) {
     @Volatile var cancelled = false
     var work: (suspend (DownloadJob) -> Unit)? = null
 
-    val isFinished get() = status == "Done" || status == "Failed" || status == "Cancelled"
-    val isActive get() = status == "Queued" || status == "Downloading"
+    val isFinished: Boolean get() = status == "Done" || status == "Failed" || status == "Cancelled"
+    val isActive: Boolean get() = status == "Queued" || status == "Downloading"
 }
 
 class DownloadManager(private val store: Store) {
@@ -33,7 +33,7 @@ class DownloadManager(private val store: Store) {
     private var running = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    val activeCount get() = jobs.count { it.isActive }
+    val activeCount: Int get() = jobs.count { it.isActive }
 
     private fun enqueue(job: DownloadJob) {
         jobs.add(0, job)
@@ -46,7 +46,11 @@ class DownloadManager(private val store: Store) {
         running = true
         scope.launch {
             job.status = "Downloading"
-            try { job.work?.invoke(job) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            try {
+                job.work?.invoke(job)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 if (!job.cancelled) fail(job, Net.friendlyError(e))
             }
             if (job.status == "Downloading") job.status = if (job.cancelled) "Cancelled" else "Done"
@@ -103,12 +107,12 @@ class DownloadManager(private val store: Store) {
             var ext = url.substringBefore('?').substringAfterLast('/', "").substringAfterLast('.', "").lowercase()
             if (ext.isEmpty() || ext.length > 5) ext = "mp3"
             val r = fetchAndStore(url, "$creator - $title", ext, creator, j) { p -> j.percent = p }
-            when (r) {
-                StoreResult.SAVED -> j.detail = "Added to your library"
-                StoreResult.DUPLICATE -> j.detail = "Already in your library"
-                StoreResult.FAILED -> {
-                    if (!j.cancelled && j.status == "Downloading") fail(j, j.lastError.ifEmpty { "The download failed." })
-                }
+            if (r == StoreResult.SAVED) {
+                j.detail = "Added to your library"
+            } else if (r == StoreResult.DUPLICATE) {
+                j.detail = "Already in your library"
+            } else if (!j.cancelled && j.status == "Downloading") {
+                fail(j, j.lastError.ifEmpty { "The download failed." })
             }
         }
         enqueue(job)
@@ -145,7 +149,10 @@ class DownloadManager(private val store: Store) {
                                 got += n
                                 if (total > 0) {
                                     val pct = (got * 100 / total).toInt()
-                                    if (pct != lastPct) { lastPct = pct; withContext(Dispatchers.Main) { progress(pct) } }
+                                    if (pct != lastPct) {
+                                        lastPct = pct
+                                        withContext(Dispatchers.Main) { progress(pct) }
+                                    }
                                 }
                             }
                         }

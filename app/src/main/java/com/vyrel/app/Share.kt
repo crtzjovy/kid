@@ -27,11 +27,16 @@ object LocalNet {
     fun ipv4(): String? {
         val found = LinkedHashMap<String, String>()
         try {
-            for (ni in NetworkInterface.getNetworkInterfaces()) {
+            val en = NetworkInterface.getNetworkInterfaces()
+            while (en != null && en.hasMoreElements()) {
+                val ni = en.nextElement()
                 if (!ni.isUp || ni.isLoopback) continue
-                for (a in ni.inetAddresses) {
+                val addrs = ni.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val a = addrs.nextElement()
                     if (a is Inet4Address && !a.isLoopbackAddress && !a.isLinkLocalAddress) {
-                        found[ni.name] = a.hostAddress ?: continue
+                        val h = a.hostAddress
+                        if (h != null) found[ni.name] = h
                     }
                 }
             }
@@ -40,9 +45,8 @@ object LocalNet {
         for ((n, a) in found) {
             if (n.startsWith("wlan") || n.startsWith("ap") || n.startsWith("swlan") || n.startsWith("eth")) return a
         }
-        // last resort: any private address that is not mobile data
         for ((n, a) in found) {
-            if (!n.startsWith("rmnet") && !n.startsWith("ccmni") && !n.startsWith("tun") && !n.startsWith("v4-") && a.startsWith("192.168.") ) return a
+            if (!n.startsWith("rmnet") && !n.startsWith("ccmni") && !n.startsWith("tun") && !n.startsWith("v4-") && a.startsWith("192.168.")) return a
         }
         return null
     }
@@ -57,7 +61,7 @@ object LocalNet {
     }
 }
 
-data class SharedFile(val id: Int, val name: String, val title: String, val artist: String, val file: File, val size: Long)
+class SharedFile(val id: Int, val name: String, val title: String, val artist: String, val file: File, val size: Long)
 
 // ---------- the sharing server ----------
 class ShareServer(private val store: Store) {
@@ -74,12 +78,9 @@ class ShareServer(private val store: Store) {
     var noFileCount by mutableIntStateOf(0)
         private set
 
-    @Volatile var token = ""
-        private set
-    @Volatile var files: List<SharedFile> = emptyList()
-        private set
-    @Volatile var allowReceive = false
-        private set
+    @Volatile private var token = ""
+    @Volatile private var files: List<SharedFile> = emptyList()
+    @Volatile private var allowReceive = false
     private var http: Http? = null
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -110,9 +111,15 @@ class ShareServer(private val store: Store) {
 
         var server: Http? = null
         try {
-            server = Http(8080).also { it.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false) }
+            val s = Http(8080)
+            s.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+            server = s
         } catch (e: Exception) {
-            try { server = Http(0).also { it.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false) } } catch (e2: Exception) { }
+            try {
+                val s = Http(0)
+                s.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+                server = s
+            } catch (e2: Exception) { }
         }
         if (server == null) { error = "Could not start sharing."; return }
         http = server
@@ -143,22 +150,23 @@ class ShareServer(private val store: Store) {
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
     private fun sizeText(b: Long): String = when {
-        b >= 1_000_000_000 -> "%.1f GB".format(b / 1e9)
-        b >= 1_000_000 -> "%.1f MB".format(b / 1e6)
-        b >= 1000 -> "%.0f KB".format(b / 1e3)
+        b >= 1_000_000_000L -> "%.1f GB".format(b / 1e9)
+        b >= 1_000_000L -> "%.1f MB".format(b / 1e6)
+        b >= 1000L -> "%.0f KB".format(b / 1e3)
         else -> "$b B"
     }
 
     private fun urlPath(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     private fun page(): String {
+        val fl = files
         val rows = StringBuilder()
-        for (f in files) {
+        for (f in fl) {
             val link = "f/${f.id}/" + urlPath(f.name)
             rows.append("<a class=\"song\" href=\"$link\" download><div><b>${esc(f.title)}</b><small>${esc(f.artist)} &middot; ${sizeText(f.size)}</small></div><span>Get</span></a>\n")
         }
-        val songs = if (files.isEmpty()) "<p class=\"muted\">No songs are being shared right now.</p>"
-        else "<button class=\"big\" onclick=\"all()\">Download all (${files.size})</button>\n$rows"
+        val songs = if (fl.isEmpty()) "<p class=\"muted\">No songs are being shared right now.</p>"
+        else "<button class=\"big\" onclick=\"all()\">Download all (${fl.size})</button>\n$rows"
         val send = if (allowReceive) SEND_HTML else ""
         return PAGE_HEAD + "<h2>Songs to download</h2>\n" + songs + "\n" + send + PAGE_TAIL
     }

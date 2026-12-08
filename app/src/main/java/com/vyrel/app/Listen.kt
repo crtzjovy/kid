@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -83,18 +82,17 @@ object SongRecognizer {
                 val r = root.optJSONObject("result") ?: return@withContext ListenResult("nomatch", message = "No match found.")
                 val title = Net.str(r, "title")
                 if (title.isEmpty()) return@withContext ListenResult("nomatch", message = "No match found.")
-                return@withContext ListenResult(
-                    "found", title, Net.str(r, "artist"), Net.str(r, "album"), Net.str(r, "song_link"), ""
-                )
+                return@withContext ListenResult("found", title, Net.str(r, "artist"), Net.str(r, "album"), Net.str(r, "song_link"), "")
             }
             val er = root.optJSONObject("error")
             val ec = Net.str(er, "error_code").toIntOrNull() ?: 0
             var msg = Net.str(er, "error_message")
             if (msg.isEmpty()) msg = "The service reported an error."
             ListenResult(if (ec == 900 || ec == 901 || ec == 902) "config" else "failed", message = msg)
+        } catch (e: java.io.IOException) {
+            ListenResult("retry", message = "Offline - the clip is saved and will be identified when you are online.")
         } catch (e: Exception) {
-            if (e is java.io.IOException) ListenResult("retry", message = "Offline - the clip is saved and will be identified when you are online.")
-            else ListenResult("failed", message = e.message ?: "Something went wrong.")
+            ListenResult("failed", message = e.message ?: "Something went wrong.")
         }
     }
 }
@@ -110,9 +108,7 @@ class ListenManager(private val ctx: Context, private val store: Store) {
     var message by mutableStateOf("")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var job: Job? = null
     @Volatile private var cancelFlag = false
-    private var currentClip: File? = null
     private var processing = false
     private var online = false
 
@@ -142,14 +138,12 @@ class ListenManager(private val ctx: Context, private val store: Store) {
         last = null
         cancelFlag = false
         val file = File(store.listenDir, "clip-" + UUID.randomUUID() + ".wav")
-        currentClip = file
         phase = Phase.RECORDING
         elapsed = 0.0
-        job = scope.launch {
+        scope.launch {
             val ok = withContext(Dispatchers.IO) { record(file) }
             if (cancelFlag || !ok) {
                 file.delete()
-                currentClip = null
                 phase = Phase.IDLE
                 if (!ok && !cancelFlag) message = "The microphone could not be started."
                 return@launch
@@ -157,7 +151,6 @@ class ListenManager(private val ctx: Context, private val store: Store) {
             phase = Phase.IDENTIFYING
             val id = store.addClip(file.name)
             identify(id)
-            currentClip = null
             phase = Phase.IDLE
         }
     }
@@ -192,7 +185,6 @@ class ListenManager(private val ctx: Context, private val store: Store) {
             }
             rec.stop()
             if (cancelFlag) return true
-            // WAV header
             val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
             h.put("RIFF".toByteArray()); h.putInt((36 + bytes).toInt()); h.put("WAVE".toByteArray())
             h.put("fmt ".toByteArray()); h.putInt(16); h.putShort(1); h.putShort(1)

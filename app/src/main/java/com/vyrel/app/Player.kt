@@ -2,6 +2,7 @@ package com.vyrel.app
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -9,6 +10,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -82,7 +84,7 @@ class PlayerManager(private val app: Application, private val store: Store, val 
 
     private fun syncDuration() {
         val d = exo.duration
-        if (d > 0 && d != androidx.media3.common.C.TIME_UNSET) {
+        if (d > 0 && d != C.TIME_UNSET) {
             val s = d / 1000.0
             if (Math.abs(s - durationSec) > 0.5) durationSec = s
         }
@@ -135,16 +137,11 @@ class PlayerManager(private val app: Application, private val store: Store, val 
         current = t
         positionMs = 0
         durationSec = t.durationSec.toDouble()
-        val item = MediaItem.Builder()
-            .setUri(uri)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(t.title)
-                    .setArtist(store.displayArtist(t))
-                    .setAlbumTitle(t.album.ifEmpty { null })
-                    .build()
-            )
-            .build()
+        val meta = MediaMetadata.Builder()
+            .setTitle(t.title)
+            .setArtist(store.displayArtist(t))
+        if (t.album.isNotEmpty()) meta.setAlbumTitle(t.album)
+        val item = MediaItem.Builder().setUri(uri).setMediaMetadata(meta.build()).build()
         exo.setMediaItem(item)
         exo.prepare()
         exo.play()
@@ -228,6 +225,7 @@ class PlayerManager(private val app: Application, private val store: Store, val 
         isPlaying = false
         positionMs = 0
         durationSec = 0.0
+        showNowPlaying = false
     }
 
     fun playNext(t: Track) {
@@ -254,8 +252,6 @@ class PlayerManager(private val app: Application, private val store: Store, val 
             if (text.isEmpty()) store.markLyricsTried(id) else store.saveAutoLyrics(id, text)
         }
     }
-
-    val currentIsVideo: Boolean get() = current?.isVideo ?: false
 }
 
 class PlaybackService : MediaSessionService() {
@@ -287,7 +283,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
-    override fun onTaskRemoved(rootIntent: android.content.Intent?) {
+    override fun onTaskRemoved(rootIntent: Intent?) {
         val p = VyrelApp.I.exo
         if (!p.playWhenReady || p.mediaItemCount == 0) stopSelf()
     }

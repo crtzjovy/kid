@@ -32,7 +32,7 @@ class Store(ctx: Context) {
     val listenDir: File = File(supportDir, "listen").apply { mkdirs() }
 
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
-    private val dataFile get() = File(supportDir, "data.json")
+    private val dataFile: File get() = File(supportDir, "data.json")
     private val saver = Executors.newSingleThreadExecutor()
     private val savePending = AtomicBoolean(false)
     @Volatile private var snapshot = AppData()
@@ -115,7 +115,8 @@ class Store(ctx: Context) {
         val a = data.accounts[i]
         if (hash(password, a.salt) != a.hash) return false
         previousLogin = a.lastLogin
-        mutate { d -> d.copy(accounts = d.accounts.mapIndexed { n, x -> if (n == i) x.copy(lastLogin = System.currentTimeMillis()) else x }) }
+        val now = System.currentTimeMillis()
+        mutate { d -> d.copy(accounts = d.accounts.mapIndexed { n, x -> if (n == i) x.copy(lastLogin = now) else x }) }
         currentUser = data.accounts[i]
         Prefs.userID = a.id
         startSession()
@@ -423,7 +424,7 @@ class Store(ctx: Context) {
         val groups = ArrayList<List<Track>>()
         for ((_, list) in buckets) {
             if (list.size < 2) continue
-            var remaining = list.sortedBy { it.id }
+            var remaining: List<Track> = list.sortedBy { it.id }
             while (remaining.isNotEmpty()) {
                 val first = remaining.first()
                 val g = arrayListOf(first)

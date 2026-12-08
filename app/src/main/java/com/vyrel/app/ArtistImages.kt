@@ -11,6 +11,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 
+@Serializable
+data class SavedImages(val urls: Map<String, String> = emptyMap(), val fetched: Map<String, Long> = emptyMap())
+
 class ArtistImages(private val store: Store) {
     val urls = mutableStateMapOf<String, String>()
     private val fetched = HashMap<String, Long>()
@@ -21,15 +24,12 @@ class ArtistImages(private val store: Store) {
     private val refreshDays = 30.0
     private val retryNoneDays = 7.0
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val file get() = File(store.supportDir, "artist-images.json")
-
-    @Serializable
-    private data class Saved(val urls: Map<String, String> = emptyMap(), val fetched: Map<String, Long> = emptyMap())
+    private val file: File get() = File(store.supportDir, "artist-images.json")
 
     init {
         try {
             if (file.exists()) {
-                val s = json.decodeFromString(Saved.serializer(), file.readText())
+                val s = json.decodeFromString(SavedImages.serializer(), file.readText())
                 urls.putAll(s.urls)
                 fetched.putAll(s.fetched)
             }
@@ -37,7 +37,7 @@ class ArtistImages(private val store: Store) {
     }
 
     private fun save() {
-        try { file.writeText(json.encodeToString(Saved.serializer(), Saved(HashMap(urls), HashMap(fetched)))) } catch (_: Exception) {}
+        try { file.writeText(json.encodeToString(SavedImages.serializer(), SavedImages(HashMap(urls), HashMap(fetched)))) } catch (_: Exception) {}
     }
 
     fun url(name: String): String? {
@@ -87,6 +87,7 @@ class ArtistImages(private val store: Store) {
                 fetched[k] = System.currentTimeMillis()
                 save()
             } catch (e: CancellationException) {
+                running = false
                 throw e
             } catch (e: Exception) {
                 if (Net.isOfflineError(e)) { queue.clear(); break }
